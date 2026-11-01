@@ -4,6 +4,17 @@ import { GameState, updateStatus } from './Globals.js';
 import { setupSkybox, updateTheme } from './Theme.js';
 import { generateWorld, startPlayerRound, resetFireflies, setRingState } from './World.js';
 import { updateSplineHelper } from './Spline.js';
+import { Shockwave } from './effects/Shockwave.js';
+
+// --- CÁMARA: FOV KICK AL CRUZAR UN ARO ---
+// Envolvente "impulso" f(x) = x * e^(1 - x), con x = t / FOV_KICK_PEAK:
+// sube suave hasta 1 en FOV_KICK_PEAK y decae exponencialmente (continua y
+// sin quiebres). A los ~0.5 s queda en ~3% del pico; en FOV_KICK_END se
+// fija exactamente la base. Depende sólo del tiempo → independiente del fps.
+const BASE_FOV = 75;
+const FOV_KICK = 6;           // grados extra en el pico
+const FOV_KICK_PEAK = 0.08;   // s hasta el pico (golpe suave)
+const FOV_KICK_END = 0.7;     // s: corte (f ≈ 0.004 → < 0.03°)
 
 // --- INITIALIZATION ---
 GameState.statusEl = document.getElementById('status-pill');
@@ -12,7 +23,7 @@ GameState.statusEl = document.getElementById('status-pill');
 GameState.scene = new THREE.Scene();
 GameState.scene.background = new THREE.Color(0x87CEEB);
 
-GameState.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+GameState.camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 2000);
 GameState.renderer = new THREE.WebGLRenderer({ antialias: true });
 GameState.renderer.setSize(window.innerWidth, window.innerHeight);
 GameState.renderer.shadowMap.enabled = true;
@@ -43,6 +54,9 @@ GameState.scene.add(GameState.postsGroup);
 // Initial Skybox
 setupSkybox('./skybox.jpeg');
 
+// Onda expansiva única (reutilizable): no depende del mundo, sobrevive a generateWorld()
+GameState.shockwave = new Shockwave();
+
 // --- VARIABLES FOR LOOP ---
 let frameCount = 0;
 let lastTime = performance.now();
@@ -50,6 +64,7 @@ let fps = 0;
 let lastFrameTime = -1; // -1 forces initialization on first frame
 let previousCameraPosition = new THREE.Vector3();
 const MAX_DELTA = 0.1; // clamp deltaTime to avoid jumps when tab regains focus
+let fovKickTime = -1;  // s desde el último kick; -1 = inactivo (FOV en la base)
 
 // --- SCRATCH OBJECTS (reused every frame to avoid GC pressure) ---
 const _scratchPos = new THREE.Vector3();
@@ -125,6 +140,25 @@ function advancePlayer(dt) {
   GameState.camera.lookAt(_scratchLookAt);
 }
 
+// --- FOV KICK ---
+function triggerFovKick() {
+  fovKickTime = 0;
+}
+
+function updateFovKick(dt) {
+  if (fovKickTime < 0) return; // inactivo: no toca la proyección
+  fovKickTime += dt;
+  const cam = GameState.camera;
+  if (fovKickTime >= FOV_KICK_END) {
+    fovKickTime = -1;
+    cam.fov = BASE_FOV;
+  } else {
+    const x = fovKickTime / FOV_KICK_PEAK;
+    cam.fov = BASE_FOV + FOV_KICK * x * Math.exp(1 - x);
+  }
+  cam.updateProjectionMatrix();
+}
+
 function detectRingCrossing() {
   if (GameState.playerCurrentTargetIdx >= GameState.playerPathIndices.length) return;
   const target = GameState.postsData[GameState.playerPathIndices[GameState.playerCurrentTargetIdx]];
@@ -149,7 +183,11 @@ function detectRingCrossing() {
     });
   }
   // Ráfaga de chispas hacia el lado al que viaja la cámara (signo de currentDist)
-  if (GameState.fireSystem) GameState.fireSystem.burst(target, 110, currentDist >= 0 ? 1 : -1);
+  const dirSign = currentDist >= 0 ? 1 : -1;
+  if (GameState.fireSystem) GameState.fireSystem.burst(target, 110, dirSign);
+  // Onda expansiva + FOV kick
+  if (GameState.shockwave) GameState.shockwave.trigger(target, dirSign);
+  triggerFovKick();
   setRingState(target, 'PASSED');
   GameState.playerCurrentTargetIdx++;
   const left = GameState.playerPathIndices.length - GameState.playerCurrentTargetIdx;
@@ -191,12 +229,11 @@ function animate() {
   // 3) Update player light position
   playerLight.position.copy(GameState.camera.position);
 
-  // 4) Fuego (sistema único en GPU) y beacons
+  // 4) Fuego (sistema único en GPU), faro único, onda expansiva y FOV kick
   if (GameState.fireSystem) GameState.fireSystem.update(deltaTime);
-  const posts = GameState.postsData;
-  for (let i = 0; i < posts.length; i++) {
-    if (posts[i].beacon) posts[i].beacon.update(deltaTime);
-  }
+  if (GameState.beacon) GameState.beacon.update(deltaTime);
+  if (GameState.shockwave) GameState.shockwave.update(deltaTime);
+  updateFovKick(deltaTime);
 
   // 5) Fireflies
   if (GameState.fireflies) GameState.fireflies.update(currentTime / 1000, deltaTime);

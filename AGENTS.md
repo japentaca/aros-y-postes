@@ -10,6 +10,7 @@ This project has been refactored from a single `index.html` file into a modular 
     CyberFireflies.js
     FireSystem.js
     LightBeacon.js
+    Shockwave.js
     TrailRibbon.js
   /entities       # Game entities
     DroneBall.js

@@ -28,7 +28,9 @@ export const GameState = {
 
   // Refs
   fireflies: null,
-  fireSystem: null   // FireSystem único (fuego de aros + ráfagas), creado en generateWorld()
+  fireSystem: null,  // FireSystem único (fuego de aros + ráfagas), creado en generateWorld()
+  beacon: null,      // LightBeacon único sobre el aro ACTIVE (creado una vez en generateWorld())
+  shockwave: null    // Shockwave única al cruzar aros (creada una vez en Main.js)
 };
 
 export function updateStatus(msg, color = '#ffff00') {
