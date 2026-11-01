@@ -8,7 +8,7 @@ This project has been refactored from a single `index.html` file into a modular 
 /js
   /effects        # Visual effects classes
     CyberFireflies.js
-    FireEffect.js
+    FireSystem.js
     LightBeacon.js
     TrailRibbon.js
   /entities       # Game entities

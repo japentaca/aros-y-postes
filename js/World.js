@@ -3,7 +3,7 @@ import { GameState, updateStatus } from './Globals.js';
 import { CONFIG } from './Config.js';
 import { shuffle } from './Utils.js';
 import { createCameraPath, updateSplineHelper } from './Spline.js';
-import { FireEffect } from './effects/FireEffect.js';
+import { FireSystem } from './effects/FireSystem.js';
 import { LightBeacon } from './effects/LightBeacon.js';
 import { CyberFireflies } from './effects/CyberFireflies.js';
 import { DroneBall } from './entities/DroneBall.js';
@@ -138,9 +138,13 @@ export function setRingState(post, state) {
     sharedResources.discInstanced.setColorAt(post.id, _scratchColor);
     sharedResources.discInstanced.instanceColor.needsUpdate = true;
   }
-  // Fire effect follows ring state
-  if (state === 'ACTIVE') post.fireEffect.enable();
-  else post.fireEffect.disable();
+  // El fuego sigue al aro ACTIVE. Cambiar de emisor no corta las llamas
+  // vivas del aro anterior: se apagan solas al terminar su vida.
+  const fire = GameState.fireSystem;
+  if (fire) {
+    if (state === 'ACTIVE') fire.setEmitter(post);
+    else if (fire.emitter === post) fire.setEmitter(null);
+  }
 }
 
 // Ajusta el emissive del material compartido de los aros (modo día/noche)
@@ -205,7 +209,6 @@ export function generateWorld() {
     GameState.gridHelper.material.dispose();
   }
   GameState.postsData.forEach(post => {
-    if (post.fireEffect) post.fireEffect.dispose();
     if (post.beacon) post.beacon.dispose();
     // Geometrías, materiales e InstancedMesh (aros/halos/discos) son compartidos;
     // se disponen una vez en disposeSharedResources()
@@ -224,6 +227,12 @@ export function generateWorld() {
 
   // Reiniciar Fireflies
   resetFireflies();
+
+  // Sistema de fuego único (pool GPU compartido por todos los aros).
+  // Se crea antes de los postes porque startPlayerRound() → setRingState() lo usa.
+  if (GameState.fireSystem) GameState.fireSystem.dispose();
+  GameState.fireSystem = new FireSystem();
+  GameState.fireSystem.setNightMode(CONFIG.isNight);
 
   // --- TERRAIN ---
   const planeGeo = new THREE.PlaneGeometry(CONFIG.terrainSize, CONFIG.terrainSize);
@@ -360,8 +369,8 @@ export function generateWorld() {
     const normal = new THREE.Vector3(Math.sin(ringRotY), 0, Math.cos(ringRotY)).normalize();
     const center = new THREE.Vector3(x, ringY, z);
 
-    // Fire effect + Light beacon
-    // Las clases esperan un mesh con getWorldPosition y rotation.y. Como InstancedMesh
+    // Light beacon (y rotación del aro para FireSystem)
+    // LightBeacon espera un mesh con getWorldPosition y rotation.y. Como InstancedMesh
     // no soporta esas APIs, creamos un Object3D invisible que sirve de "ancla" lógica.
     const ringProxy = new THREE.Object3D();
     ringProxy.position.set(x, ringY, z);
@@ -369,7 +378,6 @@ export function generateWorld() {
     ringProxy.material = { color: new THREE.Color(0xffaa00), emissive: new THREE.Color(0x000000) };
     GameState.postsGroup.add(ringProxy);
 
-    const fireEffect = new FireEffect(ringProxy);
     const beacon = new LightBeacon(ringProxy);
     beacon.mesh.position.copy(center);
     GameState.postsGroup.add(beacon.mesh);
@@ -380,11 +388,10 @@ export function generateWorld() {
       normal: normal,
       entry: center.clone().add(normal.clone().multiplyScalar(4)),
       exit: center.clone().sub(normal.clone().multiplyScalar(4)),
-      ringProxy: ringProxy,        // Object3D invisible usado por FireEffect/LightBeacon
+      ringProxy: ringProxy,        // Object3D invisible usado por FireSystem/LightBeacon
       ringState: 'IDLE',
       ringColor: new THREE.Color(0xffaa00),
       ringEmissive: new THREE.Color(0x000000),
-      fireEffect: fireEffect,
       beacon: beacon
     });
   }

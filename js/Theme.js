@@ -171,4 +171,5 @@ export function updateTheme(ambientLight, dirLight) {
   }
 
   if (GameState.fireflies) GameState.fireflies.setNightMode(CONFIG.isNight);
+  GameState.fireSystem?.setNightMode(CONFIG.isNight);
 }

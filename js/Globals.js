@@ -27,7 +27,8 @@ export const GameState = {
   postMat: new THREE.MeshStandardMaterial({ color: 0x888888 }),
 
   // Refs
-  fireflies: null
+  fireflies: null,
+  fireSystem: null   // FireSystem único (fuego de aros + ráfagas), creado en generateWorld()
 };
 
 export function updateStatus(msg, color = '#ffff00') {

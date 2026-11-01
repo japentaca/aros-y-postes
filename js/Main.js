@@ -148,6 +148,8 @@ function detectRingCrossing() {
       flashEl.style.opacity = '0';
     });
   }
+  // Ráfaga de chispas hacia el lado al que viaja la cámara (signo de currentDist)
+  if (GameState.fireSystem) GameState.fireSystem.burst(target, 110, currentDist >= 0 ? 1 : -1);
   setRingState(target, 'PASSED');
   GameState.playerCurrentTargetIdx++;
   const left = GameState.playerPathIndices.length - GameState.playerCurrentTargetIdx;
@@ -189,11 +191,12 @@ function animate() {
   // 3) Update player light position
   playerLight.position.copy(GameState.camera.position);
 
-  // 4) Efectos de fuego y beacons
-  GameState.postsData.forEach(p => {
-    p.fireEffect.update(deltaTime);
-    if (p.beacon) p.beacon.update(deltaTime);
-  });
+  // 4) Fuego (sistema único en GPU) y beacons
+  if (GameState.fireSystem) GameState.fireSystem.update(deltaTime);
+  const posts = GameState.postsData;
+  for (let i = 0; i < posts.length; i++) {
+    if (posts[i].beacon) posts[i].beacon.update(deltaTime);
+  }
 
   // 5) Fireflies
   if (GameState.fireflies) GameState.fireflies.update(currentTime / 1000, deltaTime);
@@ -289,6 +292,7 @@ window.onresize = () => {
   GameState.renderer.setSize(window.innerWidth, window.innerHeight);
   // Las luciérnagas usan la altura del canvas para la atenuación por tamaño
   if (GameState.fireflies) GameState.fireflies.onResize();
+  if (GameState.fireSystem) GameState.fireSystem.onResize();
 };
 
 // Start
