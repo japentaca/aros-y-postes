@@ -107,7 +107,11 @@ const BUILDERS = { dart: buildDart, xwing: buildXwing, orb: buildOrb };
 export class DroneBall {
   constructor(color, startId) {
     this.mesh = BUILDERS[DRONE_TYPES[Math.floor(Math.random() * DRONE_TYPES.length)]](color);
-    this.mesh.castShadow = true;
+    // castShadow en el Group no se propaga: activarlo en cada Mesh hijo opaco
+    // (los rotores translúcidos del xwing no proyectan sombra)
+    this.mesh.traverse(child => {
+      if (child.isMesh && !child.material.transparent) child.castShadow = true;
+    });
 
     // Create Trail Ribbon
     this.trail = new TrailRibbon(color);

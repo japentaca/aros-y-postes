@@ -287,6 +287,8 @@ window.onresize = () => {
   GameState.camera.aspect = window.innerWidth / window.innerHeight;
   GameState.camera.updateProjectionMatrix();
   GameState.renderer.setSize(window.innerWidth, window.innerHeight);
+  // Las luciérnagas usan la altura del canvas para la atenuación por tamaño
+  if (GameState.fireflies) GameState.fireflies.onResize();
 };
 
 // Start

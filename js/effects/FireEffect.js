@@ -97,7 +97,7 @@ export class FireEffect {
       fragmentShader: FIRE_FRAG,
       uniforms: {
         uMap: { value: _fireSprite },
-        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) }
+        uPixelRatio: { value: GameState.renderer.getPixelRatio() }
       },
       transparent: true,
       depthWrite: false,

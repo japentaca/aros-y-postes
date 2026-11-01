@@ -92,7 +92,14 @@ export function updateTheme(ambientLight, dirLight) {
     // Luces: Oscuridad general, solo glow
 
     if (ambientLight) ambientLight.intensity = 0.1;
-    if (dirLight) dirLight.intensity = 0.0; // Desactivar luz direccional principal para que resalte el neón
+    if (dirLight) {
+      dirLight.intensity = 0.0; // Desactivar luz direccional principal para que resalte el neón
+      // Con intensidad 0 la sombra no aporta nada: apagar castShadow evita
+      // renderizar el shadow map 2048² cada frame. En three r160 el cambio de
+      // castShadow altera el hash de luces (numDirLightShadows) → los materiales
+      // con lights:true recompilan solos su programa en el próximo render.
+      dirLight.castShadow = false;
+    }
 
     // Terreno oscuro
     if (GameState.terrainMesh) {
@@ -115,11 +122,15 @@ export function updateTheme(ambientLight, dirLight) {
     // Aros: emissive global del material compartido (los colores por instancia se mantienen)
     applyRingMaterialEmissive(true);
 
-    // Actualizar Balones Rivales
+    // Actualizar Drones Rivales (b.mesh es un Group: recorrer sus Mesh hijos)
     GameState.ballsArray.forEach(b => {
-      const color = b.mesh.material.color;
-      b.mesh.material.emissive.copy(color);
-      b.mesh.material.emissiveIntensity = 2.0;
+      b.mesh.traverse(child => {
+        const m = child.material;
+        if (m && m.emissive) {
+          m.emissive.copy(m.color);
+          m.emissiveIntensity = 2.0;
+        }
+      });
     });
 
   } else {
@@ -127,7 +138,10 @@ export function updateTheme(ambientLight, dirLight) {
     setupSkybox('./skybox.jpeg');
 
     if (ambientLight) ambientLight.intensity = 0.6;
-    if (dirLight) dirLight.intensity = 0.8;
+    if (dirLight) {
+      dirLight.intensity = 0.8;
+      dirLight.castShadow = true; // Reactivar sombras de día (ver nota en modo noche)
+    }
 
     if (GameState.terrainMesh) {
       GameState.terrainMesh.visible = !CONFIG.isNight;
@@ -149,7 +163,10 @@ export function updateTheme(ambientLight, dirLight) {
     applyRingMaterialEmissive(false);
 
     GameState.ballsArray.forEach(b => {
-      b.mesh.material.emissive.setHex(0x000000);
+      b.mesh.traverse(child => {
+        const m = child.material;
+        if (m && m.emissive) m.emissive.setHex(0x000000);
+      });
     });
   }
 

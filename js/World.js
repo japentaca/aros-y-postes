@@ -25,7 +25,9 @@ const sharedResources = {
   glowRingMaterial: null,
   discMaterial: null,
   postsInstanced: null,
-  ringsInstanced: null
+  ringsInstanced: null,
+  glowInstanced: null,
+  discInstanced: null
 };
 
 function ensureSharedResources() {
@@ -44,20 +46,24 @@ function ensureSharedResources() {
   if (!sharedResources.ringMaterial) {
     sharedResources.ringMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
   }
+  // Halo y disco: material compartido en BLANCO con opacity=1. El color de
+  // instancia (instanceColor) multiplica a material.color, y como el blending
+  // es aditivo (SRC_ALPHA, ONE) la opacidad por estado se hornea en el color:
+  // color*opacity con alpha=1 aporta exactamente lo mismo que color con alpha=opacity.
   if (!sharedResources.glowRingMaterial) {
     sharedResources.glowRingMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffaa00,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.08,
+      opacity: 1.0,
       depthWrite: false,
       blending: THREE.AdditiveBlending
     });
   }
   if (!sharedResources.discMaterial) {
     sharedResources.discMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffaa00,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.03,
+      opacity: 1.0,
       side: THREE.DoubleSide,
       depthWrite: false,
       blending: THREE.AdditiveBlending
@@ -76,6 +82,16 @@ function disposeSharedResources() {
     GameState.postsGroup.remove(sharedResources.ringsInstanced);
     sharedResources.ringsInstanced.dispose();
     sharedResources.ringsInstanced = null;
+  }
+  if (sharedResources.glowInstanced) {
+    GameState.postsGroup.remove(sharedResources.glowInstanced);
+    sharedResources.glowInstanced.dispose();
+    sharedResources.glowInstanced = null;
+  }
+  if (sharedResources.discInstanced) {
+    GameState.postsGroup.remove(sharedResources.discInstanced);
+    sharedResources.discInstanced.dispose();
+    sharedResources.discInstanced = null;
   }
   // Geometries (truly shared — only created/destroyed once per app lifetime)
   if (sharedResources.postGeometry) { sharedResources.postGeometry.dispose(); sharedResources.postGeometry = null; }
@@ -110,15 +126,17 @@ export function setRingState(post, state) {
     post.ringProxy.material.emissive.setHex(def.emissive);
   }
 
-  // Update glow halo
-  if (post.glowRing) {
-    post.glowRing.material.color.setHex(def.color);
-    post.glowRing.material.opacity = def.glowOpacity;
+  // Halo (instanciado): opacidad horneada en el color de instancia
+  if (sharedResources.glowInstanced) {
+    _scratchColor.setHex(def.color).multiplyScalar(def.glowOpacity);
+    sharedResources.glowInstanced.setColorAt(post.id, _scratchColor);
+    sharedResources.glowInstanced.instanceColor.needsUpdate = true;
   }
-  // Update energy disc
-  if (post.disc) {
-    post.disc.material.color.setHex(def.color);
-    post.disc.material.opacity = def.discOpacity;
+  // Disco de energía (instanciado): idem
+  if (sharedResources.discInstanced) {
+    _scratchColor.setHex(def.color).multiplyScalar(def.discOpacity);
+    sharedResources.discInstanced.setColorAt(post.id, _scratchColor);
+    sharedResources.discInstanced.instanceColor.needsUpdate = true;
   }
   // Fire effect follows ring state
   if (state === 'ACTIVE') post.fireEffect.enable();
@@ -189,9 +207,8 @@ export function generateWorld() {
   GameState.postsData.forEach(post => {
     if (post.fireEffect) post.fireEffect.dispose();
     if (post.beacon) post.beacon.dispose();
-    // Las geometrías son compartidas; se disponen una vez en disposeSharedResources()
-    if (post.glowRing) post.glowRing.material.dispose();
-    if (post.disc) post.disc.material.dispose();
+    // Geometrías, materiales e InstancedMesh (aros/halos/discos) son compartidos;
+    // se disponen una vez en disposeSharedResources()
     if (post.ringProxy && post.ringProxy.parent) post.ringProxy.parent.remove(post.ringProxy);
   });
   GameState.postsData = [];
@@ -260,6 +277,25 @@ export function generateWorld() {
   sharedResources.ringsInstanced = ringsInstanced;
   GameState.postsGroup.add(ringsInstanced);
 
+  // --- INSTANCED MESH: HALOS Y DISCOS (1 draw call cada uno para todos los postes) ---
+  const glowInstanced = new THREE.InstancedMesh(
+    sharedResources.glowRingGeometry,
+    sharedResources.glowRingMaterial,
+    CONFIG.numPosts
+  );
+  glowInstanced.frustumCulled = false;
+  sharedResources.glowInstanced = glowInstanced;
+  GameState.postsGroup.add(glowInstanced);
+
+  const discInstanced = new THREE.InstancedMesh(
+    sharedResources.discGeometry,
+    sharedResources.discMaterial,
+    CONFIG.numPosts
+  );
+  discInstanced.frustumCulled = false;
+  sharedResources.discInstanced = discInstanced;
+  GameState.postsGroup.add(discInstanced);
+
   // --- DISTRIBUCIÓN DE POSTES ---
   const minDistance = 10;
   const maxRadius = CONFIG.terrainSize * 0.45;
@@ -275,6 +311,9 @@ export function generateWorld() {
   const _ringEuler = new THREE.Euler();
   const _ringScale = new THREE.Vector3(1, 1, 1);
   const _initialColor = new THREE.Color(0xffaa00);
+  // Colores iniciales (estado IDLE) con la opacidad horneada
+  const _initialGlowColor = new THREE.Color(RING_STATE.IDLE.color).multiplyScalar(RING_STATE.IDLE.glowOpacity);
+  const _initialDiscColor = new THREE.Color(RING_STATE.IDLE.color).multiplyScalar(RING_STATE.IDLE.discOpacity);
 
   for (let i = 0; i < CONFIG.numPosts; i++) {
     let x, z;
@@ -311,17 +350,11 @@ export function generateWorld() {
     ringsInstanced.setMatrixAt(i, _ringMatrix);
     ringsInstanced.setColorAt(i, _initialColor);
 
-    // Glow halo (per-post, sin batching — solo se ve en modo noche y cambia de color)
-    const glowRing = new THREE.Mesh(sharedResources.glowRingGeometry, sharedResources.glowRingMaterial.clone());
-    glowRing.position.set(x, ringY, z);
-    glowRing.rotation.y = ringRotY;
-    GameState.postsGroup.add(glowRing);
-
-    // Energy disc
-    const disc = new THREE.Mesh(sharedResources.discGeometry, sharedResources.discMaterial.clone());
-    disc.position.set(x, ringY, z);
-    disc.rotation.y = ringRotY;
-    GameState.postsGroup.add(disc);
+    // Halo y disco: misma matriz que el aro (posición + rotación Y)
+    glowInstanced.setMatrixAt(i, _ringMatrix);
+    glowInstanced.setColorAt(i, _initialGlowColor);
+    discInstanced.setMatrixAt(i, _ringMatrix);
+    discInstanced.setColorAt(i, _initialDiscColor);
 
     // Normal del aro (vector en plano XZ perpendicular al aro)
     const normal = new THREE.Vector3(Math.sin(ringRotY), 0, Math.cos(ringRotY)).normalize();
@@ -352,15 +385,17 @@ export function generateWorld() {
       ringColor: new THREE.Color(0xffaa00),
       ringEmissive: new THREE.Color(0x000000),
       fireEffect: fireEffect,
-      beacon: beacon,
-      glowRing: glowRing,
-      disc: disc
+      beacon: beacon
     });
   }
 
   postsInstanced.instanceMatrix.needsUpdate = true;
   ringsInstanced.instanceMatrix.needsUpdate = true;
   if (ringsInstanced.instanceColor) ringsInstanced.instanceColor.needsUpdate = true;
+  glowInstanced.instanceMatrix.needsUpdate = true;
+  discInstanced.instanceMatrix.needsUpdate = true;
+  if (glowInstanced.instanceColor) glowInstanced.instanceColor.needsUpdate = true;
+  if (discInstanced.instanceColor) discInstanced.instanceColor.needsUpdate = true;
 
   if (GameState.postsData.length > 1) {
     const startNode = GameState.postsData[0];
