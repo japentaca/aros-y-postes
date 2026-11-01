@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameState } from '../Globals.js';
+import { GameState, BLOOM_LAYER } from '../Globals.js';
 import { CONFIG } from '../Config.js';
 
 // Scratch vectors (compartidos por todas las instancias para evitar GC)
@@ -59,6 +59,7 @@ export class TrailRibbon {
     // Hide until we have data
     this.mesh.frustumCulled = false; // Always draw if visible
     this.mesh.visible = false;
+    this.mesh.layers.enable(BLOOM_LAYER); // fuente del bloom nocturno
 
     GameState.scene.add(this.mesh);
   }

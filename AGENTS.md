@@ -17,6 +17,7 @@ This project has been refactored from a single `index.html` file into a modular 
   /Config.js      # Global configuration object (CONFIG)
   /Globals.js     # Shared Global State (Scene, Camera, Game Objects)
   /Main.js        # Entry point, Event Listeners, and Animation Loop
+  /PostFX.js      # Night bloom post-processing (lazy EffectComposer)
   /Spline.js      # Curve and pathfinding logic
   /Theme.js       # Day/Night cycle and visual themes
   /Utils.js       # Helper functions
@@ -45,6 +46,23 @@ All tunable parameters (speed, counts, sizes) are in the `CONFIG` object.
 - `startPlayerRound()`: Logic for starting a new player run.
 - `resetFireflies()`: Helper to restart/update the fireflies effect without regenerating the whole world.
 
+### 5. Render pipeline / Post-processing (`js/PostFX.js`)
+- At the end of `animate()` (`js/Main.js`) the frame is rendered either directly
+  (`renderer.render`, day or bloom off: zero cost, native canvas MSAA) or through
+  `renderWithBloom(dt)` when `CONFIG.isNight && CONFIG.bloom` (toggle "Bloom (noche)").
+- The `EffectComposer` is created lazily on the first bloom frame; `window.onresize`
+  calls `resizePostFX()`.
+- **Selective bloom**: only objects with `obj.layers.enable(BLOOM_LAYER)` (constant in
+  `Globals.js`) feed the bloom: rings, halos, discs, fire/sparks, beacon, shockwave,
+  drone trails (and the lights, so they are lit the same). Grid, stars, fireflies,
+  posts and drone bodies are excluded on purpose (sub-pixel elements made the bloom
+  flicker). A new glowing effect must enable that layer.
+- Render targets store sRGB-encoded values (same blending as the canvas) via
+  `isXRRenderTarget` + HalfFloat + MSAA×4; there is no `OutputPass`. Read the header
+  of `PostFX.js` before touching color space, MSAA or pass order.
+- Tunables (strength, radius, threshold, input clamp) are constants at the top of
+  `PostFX.js`; `getBloomPass()` allows live tweaking from the console.
+
 ## How to Evolve this Project
 
 ### Adding a New Visual Effect
@@ -52,6 +70,7 @@ All tunable parameters (speed, counts, sizes) are in the `CONFIG` object.
 2. Import it in `js/World.js`.
 3. Instantiate it inside `generateWorld()` and attach it to relevant objects.
 4. If it needs per-frame updates, call its `update()` method inside `animate()` in `js/Main.js`.
+   If it should glow at night, enable `BLOOM_LAYER` on its mesh (see `js/PostFX.js`).
 5. If it needs dynamic updates from UI (like resetting), expose a specific function in `World.js`.
 
 ### Modifying Game Rules

@@ -153,6 +153,11 @@
             transform: translateX(20px);
         }
 
+        /* Bloom: sólo se aplica de noche → atenuado (pero usable) de día */
+        #controls:has(#chk-theme:not(:checked)) .bloom-group {
+            opacity: 0.4;
+        }
+
         #status {
             position: absolute;
             bottom: 20px;
@@ -208,6 +213,15 @@
                     Modo Nocturno (Neon)
                     <label class="switch">
                         <input type="checkbox" id="chk-theme">
+                        <span class="slider"></span>
+                    </label>
+                </label>
+            </div>
+            <div class="control-group bloom-group" title="Postprocesado de brillo; sólo se aplica en modo nocturno">
+                <label>
+                    Bloom (noche)
+                    <label class="switch">
+                        <input type="checkbox" id="chk-bloom" checked>
                         <span class="slider"></span>
                     </label>
                 </label>

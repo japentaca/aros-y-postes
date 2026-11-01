@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameState } from '../Globals.js';
+import { GameState, BLOOM_LAYER } from '../Globals.js';
 import { CONFIG } from '../Config.js';
 
 // =====================================================================
@@ -105,6 +105,7 @@ export class Shockwave {
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.visible = false;
     this.mesh.renderOrder = 2; // después de halos/discos aditivos
+    this.mesh.layers.enable(BLOOM_LAYER); // fuente del bloom nocturno
     GameState.scene.add(this.mesh);
   }
 

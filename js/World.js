@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameState, updateStatus } from './Globals.js';
+import { GameState, updateStatus, BLOOM_LAYER } from './Globals.js';
 import { CONFIG } from './Config.js';
 import { shuffle } from './Utils.js';
 import { createCameraPath, updateSplineHelper } from './Spline.js';
@@ -287,6 +287,7 @@ export function generateWorld() {
   );
   ringsInstanced.castShadow = true;
   ringsInstanced.frustumCulled = false;
+  ringsInstanced.layers.enable(BLOOM_LAYER); // fuente del bloom nocturno
   sharedResources.ringsInstanced = ringsInstanced;
   GameState.postsGroup.add(ringsInstanced);
 
@@ -297,6 +298,7 @@ export function generateWorld() {
     CONFIG.numPosts
   );
   glowInstanced.frustumCulled = false;
+  glowInstanced.layers.enable(BLOOM_LAYER);
   sharedResources.glowInstanced = glowInstanced;
   GameState.postsGroup.add(glowInstanced);
 
@@ -306,6 +308,7 @@ export function generateWorld() {
     CONFIG.numPosts
   );
   discInstanced.frustumCulled = false;
+  discInstanced.layers.enable(BLOOM_LAYER);
   sharedResources.discInstanced = discInstanced;
   GameState.postsGroup.add(discInstanced);
 

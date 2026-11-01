@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 
+// Capa de render de los objetos que "brillan" con el bloom nocturno (PostFX.js).
+// Los objetos siguen en la capa 0 (render normal) y además se habilitan en
+// esta: obj.layers.enable(BLOOM_LAYER). Grilla, estrellas, luciérnagas,
+// postes y drones NO van en esta capa → nunca entran al bloom.
+export const BLOOM_LAYER = 1;
+
 export const GameState = {
   postsData: [],
   ballsArray: [],

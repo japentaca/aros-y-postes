@@ -9,5 +9,6 @@ export const CONFIG = {
   splineTension: 0,
   isNight: false,
   showSpline: false,
-  firefliesCount: 700
+  firefliesCount: 700,
+  bloom: true          // bloom de postprocesado (sólo se aplica de noche, ver PostFX.js)
 };

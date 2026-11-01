@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameState } from '../Globals.js';
+import { GameState, BLOOM_LAYER } from '../Globals.js';
 import { CONFIG } from '../Config.js';
 
 // =====================================================================
@@ -230,6 +230,7 @@ export class FireSystem {
 
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false; // las posiciones se calculan en GPU
+    this.points.layers.enable(BLOOM_LAYER); // fuente del bloom nocturno
     GameState.scene.add(this.points);
   }
 

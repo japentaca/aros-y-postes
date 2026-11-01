@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from './Config.js';
-import { GameState, updateStatus } from './Globals.js';
+import { GameState, updateStatus, BLOOM_LAYER } from './Globals.js';
 import { setupSkybox, updateTheme } from './Theme.js';
 import { generateWorld, startPlayerRound, resetFireflies, setRingState } from './World.js';
 import { updateSplineHelper } from './Spline.js';
 import { Shockwave } from './effects/Shockwave.js';
+import { renderWithBloom, resizePostFX } from './PostFX.js';
 
 // --- CÁMARA: FOV KICK AL CRUZAR UN ARO ---
 // Envolvente "impulso" f(x) = x * e^(1 - x), con x = t / FOV_KICK_PEAK:
@@ -47,6 +48,11 @@ dirLight.shadow.camera.bottom = -shadowHalf;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 GameState.scene.add(dirLight);
+// Las luces también en la capa del bloom: el pase de fuente (PostFX.js) ilumina
+// los aros igual que el render normal y reutiliza los mismos programas.
+ambientLight.layers.enable(BLOOM_LAYER);
+playerLight.layers.enable(BLOOM_LAYER);
+dirLight.layers.enable(BLOOM_LAYER);
 
 // Groups
 GameState.scene.add(GameState.postsGroup);
@@ -241,7 +247,12 @@ function animate() {
   // 6) FPS
   updateFPS();
 
-  GameState.renderer.render(GameState.scene, GameState.camera);
+  // 7) Render. Bloom sólo de noche y si está activado (composer perezoso,
+  //    ver PostFX.js); si no, render directo al canvas como siempre: de día
+  //    costo cero y MSAA nativo. Se decide en cada frame a partir de CONFIG,
+  //    así que alternar día/noche o el toggle no deja estado colgado.
+  if (CONFIG.isNight && CONFIG.bloom) renderWithBloom(deltaTime);
+  else GameState.renderer.render(GameState.scene, GameState.camera);
 }
 
 // --- UI EVENT LISTENERS ---
@@ -311,6 +322,12 @@ document.getElementById('chk-theme').onchange = (e) => {
   CONFIG.isNight = e.target.checked;
   updateTheme(ambientLight, dirLight);
 };
+// Bloom (sólo tiene efecto de noche; animate() elige composer o render directo)
+const chkBloom = document.getElementById('chk-bloom');
+chkBloom.checked = CONFIG.bloom; // sincroniza UI ← CONFIG (el navegador puede restaurar el form)
+chkBloom.onchange = (e) => {
+  CONFIG.bloom = e.target.checked;
+};
 document.getElementById('chk-spline').onchange = (e) => {
   CONFIG.showSpline = e.target.checked;
   updateSplineHelper();
@@ -330,6 +347,8 @@ window.onresize = () => {
   // Las luciérnagas usan la altura del canvas para la atenuación por tamaño
   if (GameState.fireflies) GameState.fireflies.onResize();
   if (GameState.fireSystem) GameState.fireSystem.onResize();
+  // Composer + bloom (sólo si ya fue creado; si no, se crea con el tamaño actual)
+  resizePostFX(window.innerWidth, window.innerHeight);
 };
 
 // Start
