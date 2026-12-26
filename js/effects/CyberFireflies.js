@@ -34,8 +34,10 @@ const FIREFLY_VERT = /* glsl */`
   uniform float uPixelRatio;
   uniform float uScale;
   varying float vTwinkle;
+  varying float vHue;
 
   void main() {
+    vHue = fract(aTwinkle.x * 1.7); // tono fijo por partícula
     vec3 p = position + aVelocity * (uTime * 10.0);
 
     // Envoltura X/Z en [-range/2, range/2). GLSL mod(x, y) = x - y*floor(x/y)
@@ -67,12 +69,14 @@ const FIREFLY_VERT = /* glsl */`
 const FIREFLY_FRAG = /* glsl */`
   uniform sampler2D uMap;
   uniform vec3 uColor;
+  uniform vec3 uColor2;
   uniform float uOpacity;
   varying float vTwinkle;
+  varying float vHue;
 
   void main() {
     vec4 tex = texture2D(uMap, gl_PointCoord);
-    gl_FragColor = vec4(uColor, uOpacity * vTwinkle) * tex;
+    gl_FragColor = vec4(mix(uColor, uColor2, vHue), uOpacity * vTwinkle) * tex;
     // Conversión lineal → espacio de salida, igual que PointsMaterial
     #include <colorspace_fragment>
   }
@@ -118,6 +122,7 @@ export class CyberFireflies {
         uTime: { value: 0 },
         uRange: { value: range },
         uColor: { value: new THREE.Color(0xffff00) },
+        uColor2: { value: new THREE.Color(0xffffff) },
         uSize: { value: 0.5 },
         uOpacity: { value: 0.6 },
         uPixelRatio: { value: 1 },
@@ -159,9 +164,11 @@ export class CyberFireflies {
     const u = this.material.uniforms;
     if (isNight) {
       u.uColor.value.setHex(0x00ffff); // Cian / azul neón
+      u.uColor2.value.setHex(0xff4fd8); // Magenta
       u.uSize.value = 0.8;
     } else {
       u.uColor.value.setHex(0xffffaa); // Amarillo / polen
+      u.uColor2.value.setHex(0xffa8e0); // Pétalos rosados
       u.uSize.value = 0.4;
     }
   }

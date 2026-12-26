@@ -10,6 +10,7 @@ This project has been refactored from a single `index.html` file into a modular 
     CyberFireflies.js
     FireSystem.js
     LightBeacon.js
+    PortalMaterial.js  # Animated swirl inside the rings
     Shockwave.js
     TrailRibbon.js
   /entities       # Game entities
@@ -18,6 +19,8 @@ This project has been refactored from a single `index.html` file into a modular 
   /Globals.js     # Shared Global State (Scene, Camera, Game Objects)
   /Main.js        # Entry point, Event Listeners, and Animation Loop
   /PostFX.js      # Night bloom post-processing (lazy EffectComposer)
+  /Scenery.js     # Floating island, instanced props and orbiting islets
+  /Sky.js         # Procedural fantasy sky, baked once per mode into a cubemap
   /Spline.js      # Curve and pathfinding logic
   /Theme.js       # Day/Night cycle and visual themes
   /Utils.js       # Helper functions
@@ -62,6 +65,21 @@ All tunable parameters (speed, counts, sizes) are in the `CONFIG` object.
   of `PostFX.js` before touching color space, MSAA or pass order.
 - Tunables (strength, radius, threshold, input clamp) are constants at the top of
   `PostFX.js`; `getBloomPass()` allows live tweaking from the console.
+
+### 6. Fantasy look on a low GPU budget (`js/Sky.js`, `js/Scenery.js`)
+- **Sky**: the expensive shader runs once per mode (day/night) into a cached cubemap;
+  per frame the background is a single texture lookup. It is static by design.
+- **Scenery**: one `InstancedMesh` per prop type, no textures, and a single shared
+  `sceneryMaterial` (also used by the island; never dispose it on regenerate). Its
+  geometries need the `color` and `aGlow` attributes (use `paint()`).
+- Props keep clear of the ring corridors and are height-limited by the camera climb.
+- `applyWorldTheme()` (`Theme.js`) themes world objects and runs at the end of
+  `generateWorld()`; `updateTheme()` also switches sky and lights.
+
+### 7. Camera path (`js/Spline.js`)
+- Rings can be crossed through either face: `orientRing()` picks the one facing the
+  previous ring's exit. Do not assume the camera travels along `+post.normal`.
+- A new lap continues from the last ring's exit (`from` argument), without a jump.
 
 ## How to Evolve this Project
 

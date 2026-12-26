@@ -7,11 +7,14 @@ import { FireSystem } from './effects/FireSystem.js';
 import { LightBeacon } from './effects/LightBeacon.js';
 import { CyberFireflies } from './effects/CyberFireflies.js';
 import { DroneBall } from './entities/DroneBall.js';
+import { createPortalMaterial } from './effects/PortalMaterial.js';
+import { Scenery, buildIslandGeometry, sceneryMaterial } from './Scenery.js';
+import { applyWorldTheme } from './Theme.js';
 
 // --- RING STATE CONSTANTS ---
 const RING_STATE = {
-  IDLE:    { color: 0xffaa00, emissive: 0x000000, glowOpacity: 0.06, discOpacity: 0.02 },
-  ACTIVE:  { color: 0x0088ff, emissive: 0x004488, glowOpacity: 0.38, discOpacity: 0.12 },
+  IDLE:    { color: 0xffaa00, emissive: 0x000000, glowOpacity: 0.06, discOpacity: 0.06 },
+  ACTIVE:  { color: 0x0088ff, emissive: 0x004488, glowOpacity: 0.3, discOpacity: 0.12 },
   PASSED:  { color: 0xff0000, emissive: 0x550000, glowOpacity: 0.12, discOpacity: 0.02 }
 };
 
@@ -32,7 +35,10 @@ const sharedResources = {
 
 function ensureSharedResources() {
   if (!sharedResources.postGeometry) {
-    sharedResources.postGeometry = new THREE.CylinderGeometry(0.2, 0.2, 10, 12);
+    sharedResources.postGeometry = new THREE.LatheGeometry([
+      // Columna de 10 de alto (se escala en Y) con base y capitel acampanados
+      [0.75, -5], [0.42, -4.6], [0.24, -3.6], [0.17, 0], [0.2, 3.8], [0.32, 4.6], [0.5, 5], [0, 5]
+    ].map(([r, y]) => new THREE.Vector2(r, y)), 8);
   }
   if (!sharedResources.ringGeometry) {
     sharedResources.ringGeometry = new THREE.TorusGeometry(1.5, 0.15, 16, 36);
@@ -60,14 +66,7 @@ function ensureSharedResources() {
     });
   }
   if (!sharedResources.discMaterial) {
-    sharedResources.discMaterial = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 1.0,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
+    sharedResources.discMaterial = createPortalMaterial();
   }
 }
 
@@ -165,7 +164,8 @@ export function resetFireflies() {
   GameState.fireflies.setNightMode(CONFIG.isNight);
 }
 
-export function startPlayerRound(startId) {
+// `from`: salida del último aro de la vuelta anterior (ver createCameraPath)
+export function startPlayerRound(startId, from = null) {
   // Reset all posts to IDLE
   GameState.postsData.forEach(p => setRingState(p, 'IDLE'));
 
@@ -184,7 +184,7 @@ export function startPlayerRound(startId) {
 
   // Generar ruta de segmentos
   GameState.playerNextStartId = GameState.playerPathIndices[GameState.playerPathIndices.length - 1];
-  GameState.playerSegments = createCameraPath(startId, GameState.playerPathIndices);
+  GameState.playerSegments = createCameraPath(startId, GameState.playerPathIndices, from);
   GameState.playerSegmentIdx = 0;
   GameState.playerSegmentProgress = 0;
 
@@ -201,7 +201,7 @@ export function generateWorld() {
   if (GameState.terrainMesh) {
     GameState.scene.remove(GameState.terrainMesh);
     GameState.terrainMesh.geometry.dispose();
-    GameState.terrainMesh.material.dispose();
+    // material compartido (sceneryMaterial): no se dispone
   }
   if (GameState.gridHelper) {
     GameState.scene.remove(GameState.gridHelper);
@@ -239,33 +239,17 @@ export function generateWorld() {
   else GameState.beacon = new LightBeacon();
 
   // --- TERRAIN ---
-  const planeGeo = new THREE.PlaneGeometry(CONFIG.terrainSize, CONFIG.terrainSize);
-  const planeMat = new THREE.MeshStandardMaterial({ color: 0x55aa55, roughness: 0.8 });
-  GameState.terrainMesh = new THREE.Mesh(planeGeo, planeMat);
-  GameState.terrainMesh.rotation.x = -Math.PI / 2;
+  // Isla flotante; superficie en y ∈ [-0.35, 0]
+  GameState.terrainMesh = new THREE.Mesh(
+    buildIslandGeometry(CONFIG.terrainSize * 0.5, 72, 18, 0.35), sceneryMaterial
+  );
   GameState.terrainMesh.receiveShadow = true;
-  GameState.terrainMesh.visible = !CONFIG.isNight;
   GameState.scene.add(GameState.terrainMesh);
 
-  // Grid para Night Mode
-  GameState.gridHelper = new THREE.GridHelper(CONFIG.terrainSize, CONFIG.terrainSize / 10, 0x00ffff, 0x003355);
+  // Círculo arcano luminoso (sólo de noche)
+  GameState.gridHelper = new THREE.PolarGridHelper(CONFIG.terrainSize * 0.47, 24, 12, 96, 0x1fa8c8, 0x6a2fa8);
   GameState.gridHelper.position.y = 0.1;
-  GameState.gridHelper.visible = CONFIG.isNight;
   GameState.scene.add(GameState.gridHelper);
-
-  if (CONFIG.isNight) {
-    GameState.terrainMesh.material.color.setHex(0x000000);
-  }
-
-  // Re-aplicar tema al material de los postes
-  if (CONFIG.isNight) {
-    GameState.postMat.color.setHex(0x111111);
-    GameState.postMat.emissive.setHex(0x4400cc);
-    GameState.postMat.emissiveIntensity = 0.8;
-  } else {
-    GameState.postMat.color.setHex(0x888888);
-    GameState.postMat.emissive.setHex(0x000000);
-  }
 
   // --- INSTANCED MESH: POSTES ---
   const postsInstanced = new THREE.InstancedMesh(
@@ -353,8 +337,8 @@ export function generateWorld() {
     const ringRotY = Math.random() * Math.PI * 2;
 
     // Post instance matrix (CylinderGeometry es 10 unidades de alto por defecto)
-    _postPos.set(x, h / 2, z);
-    _postScale.set(1, h / 10, 1);
+    _postPos.set(x, (h - 0.4) / 2, z); // hundido 0.4 por el relieve del suelo
+    _postScale.set(1, (h + 0.4) / 10, 1);
     _postMatrix.compose(_postPos, _postQuat, _postScale);
     postsInstanced.setMatrixAt(i, _postMatrix);
 
@@ -405,6 +389,10 @@ export function generateWorld() {
   if (glowInstanced.instanceColor) glowInstanced.instanceColor.needsUpdate = true;
   if (discInstanced.instanceColor) discInstanced.instanceColor.needsUpdate = true;
 
+  // --- DECORACIÓN (después de los postes: despeja los corredores de cruce) ---
+  if (GameState.scenery) GameState.scenery.dispose();
+  GameState.scenery = new Scenery();
+
   if (GameState.postsData.length > 1) {
     const startNode = GameState.postsData[0];
     const startPos = startNode.center.clone().sub(startNode.normal.clone().multiplyScalar(15));
@@ -420,4 +408,12 @@ export function generateWorld() {
     const startId = (i + 1) % CONFIG.numPosts;
     GameState.ballsArray.push(new DroneBall(color, startId));
   }
+
+  applyWorldTheme();
+}
+
+// Animaciones baratas del mundo (sólo uniforms y la matriz de un grupo)
+export function updateWorldEffects(dt) {
+  if (sharedResources.discMaterial) sharedResources.discMaterial.uniforms.uTime.value += dt;
+  if (GameState.scenery) GameState.scenery.update(dt);
 }

@@ -12,122 +12,115 @@ const LOOK_AHEAD = 50;
 
 // Construye la lista de segmentos de cámara para una vuelta.
 // Cada segmento es un objeto con:
-//   type:        'APPROACH' | 'PASS_THROUGH' | 'FLIGHT_UP' | 'FLIGHT_DOWN'
-//   start, end:  THREE.Vector3 (puntos inicial y final del segmento recto)
-//   length:      distancia start→end (precomputada para integrar velocidad)
-//   lookAtStart: THREE.Vector3 (punto al que se mira al inicio del segmento)
-//   lookAtEnd:   THREE.Vector3 (punto al que se mira al final del segmento)
-//   ringId:      id del aro asociado (solo APPROACH y PASS_THROUGH)
-export function createCameraPath(startId, targetIds) {
-  if (!GameState.postsData[startId]) return [];
+//   type:       'APPROACH' | 'PASS_THROUGH' | 'FLIGHT_UP' | 'FLIGHT_DOWN'
+//   start, end: THREE.Vector3 (puntos inicial y final del segmento recto)
+//   length:     distancia start→end (precomputada para integrar velocidad)
+//   lookAt:     THREE.Vector3, punto fijo al que se mira (todos menos FLIGHT_UP)
+//   turn:       { yaw, pitch, dYaw, dPitch }, giro de la mirada (sólo FLIGHT_UP)
+//   ringId:     id del aro asociado (solo APPROACH y PASS_THROUGH)
+//
+// `from` ({ after, straightAhead }) es la salida del último aro de la vuelta
+// anterior: la nueva vuelta continúa desde ahí sin saltos. Sin `from` (mundo
+// recién generado) se parte en altura, detrás del poste de inicio.
+//
+// SENTIDO DE CRUCE: un aro se puede atravesar por cualquiera de sus dos caras.
+// Se entra por la que mira hacia el punto del que viene la cámara (la salida
+// del aro anterior), así nunca hay que rodear el aro para cruzarlo.
+export function createCameraPath(startId, targetIds, from = null) {
+  const startPost = GameState.postsData[startId];
+  if (!startPost) return [];
   const segments = [];
 
-  const startPost = GameState.postsData[startId];
+  let prev = from;
+  let origin;
+  if (prev) {
+    origin = prev.after;
+  } else {
+    origin = startPost.center.clone().addScaledVector(startPost.normal, -CONFIG.preRingDistance);
+    origin.y = CONFIG.height;
+  }
 
-  // Punto de partida de la vuelta: altura de vuelo, preRingDistance antes
-  // del poste de inicio (en la dirección opuesta a su normal).
-  const startPoint = startPost.center.clone()
-    .add(startPost.normal.clone().multiplyScalar(-CONFIG.preRingDistance));
-  startPoint.y = CONFIG.height;
-
-  // Precalcula before/after de cada aro objetivo.
-  const ringData = targetIds.map(id => {
+  for (const id of targetIds) {
     const post = GameState.postsData[id];
-    if (!post) return null;
-    const direction = post.normal.clone();
-    const before = post.center.clone()
-      .add(direction.clone().multiplyScalar(-CONFIG.preRingDistance));
-    before.y = post.center.y;
-    const after = post.center.clone()
-      .add(direction.clone().multiplyScalar(CONFIG.preRingDistance));
-    after.y = post.center.y;
-    return { post, before, after };
-  }).filter(Boolean);
+    if (!post) continue;
+    const ring = orientRing(post, origin);
 
-  if (ringData.length === 0) return [];
-
-  // 1) APPROACH inicial: startPoint → before[0]
-  //    La cámara desciende desde altura de vuelo hasta la altura del aro
-  //    mientras mira fija al centro del primer aro objetivo.
-  const firstRing = ringData[0];
-  segments.push({
-    type: 'APPROACH',
-    start: startPoint.clone(),
-    end: firstRing.before.clone(),
-    length: startPoint.distanceTo(firstRing.before),
-    lookAtStart: firstRing.post.center.clone(),
-    lookAtEnd: firstRing.post.center.clone(),
-    ringId: firstRing.post.id
-  });
-
-  // 2) Por cada aro, agrega PASS_THROUGH y (si no es el último) FLIGHT.
-  for (let i = 0; i < ringData.length; i++) {
-    const { post, before, after } = ringData[i];
-    const straightAhead = straightAheadTarget(post);
-
-    // PASS_THROUGH: before → after en línea recta. La cámara cruza el
-    // centro del aro en la mitad del segmento. La mirada se mantiene fija
-    // en straightAhead → no hay cabeceo dentro del aro.
-    segments.push({
-      type: 'PASS_THROUGH',
-      start: before.clone(),
-      end: after.clone(),
-      length: before.distanceTo(after),
-      lookAtStart: straightAhead.clone(),
-      lookAtEnd: straightAhead.clone(),
-      ringId: post.id
-    });
-
-    // FLIGHT al siguiente aro, modelado como 2 sub-segmentos rectos:
-    //   FLIGHT_UP:   after[i] → apex      (sube a altura de vuelo)
-    //   FLIGHT_DOWN: apex    → before[i+1] (baja a la altura del aro)
-    // El ápice es el punto horizontal medio entre after[i] y before[i+1],
-    // elevado a CONFIG.height. Esto elimina el riesgo de atravesar postes
-    // altos en vuelo recto.
-    //
-    // Encadenamiento de la mirada (CRÍTICO para que no haya saltos):
-    //   end PASS_THROUGH[i]  = straightAhead[i]
-    //   start FLIGHT_UP      = straightAhead[i]            ← coincide
-    //   end FLIGHT_UP        = ringCenter[i+1]
-    //   start FLIGHT_DOWN    = ringCenter[i+1]             ← coincide
-    //   end FLIGHT_DOWN      = straightAhead[i+1]
-    //   start PASS_THROUGH[i+1] = straightAhead[i+1]       ← coincide
-    // Sin este encadenamiento, el ápice producía un salto violento de
-    // mirada de ringCenter[i+1] a straightAhead[i] (copypaste).
-    if (i + 1 < ringData.length) {
-      const next = ringData[i + 1];
-      const nextStraightAhead = straightAheadTarget(next.post);
-      const apex = new THREE.Vector3(
-        (after.x + next.before.x) / 2,
-        CONFIG.height,
-        (after.z + next.before.z) / 2
-      );
+    if (prev) {
+      // Vuelo entre aros en 2 tramos rectos, por un ápice a altura de vuelo
+      // (evita atravesar postes altos). La mirada es continua: FLIGHT_UP gira
+      // desde el "recto" del aro anterior hasta el aro siguiente, y
+      // FLIGHT_DOWN lo mantiene centrado; al llegar a `before`, mirar al
+      // centro ya equivale a mirar recto a través del aro.
+      const apex = new THREE.Vector3().addVectors(prev.after, ring.before).multiplyScalar(0.5);
+      apex.y = CONFIG.height;
       segments.push({
         type: 'FLIGHT_UP',
-        start: after.clone(),
-        end: apex.clone(),
-        length: after.distanceTo(apex),
-        lookAtStart: straightAhead.clone(),
-        lookAtEnd: next.post.center.clone(),
+        start: prev.after,
+        end: apex,
+        length: prev.after.distanceTo(apex),
+        turn: createTurn(prev.after, prev.straightAhead, apex, post.center),
         ringId: null
       });
       segments.push({
         type: 'FLIGHT_DOWN',
-        start: apex.clone(),
-        end: next.before.clone(),
-        length: apex.distanceTo(next.before),
-        lookAtStart: next.post.center.clone(),
-        lookAtEnd: nextStraightAhead.clone(),
+        start: apex,
+        end: ring.before,
+        length: apex.distanceTo(ring.before),
+        lookAt: post.center.clone(),
         ringId: null
       });
+    } else {
+      segments.push({
+        type: 'APPROACH',
+        start: origin,
+        end: ring.before,
+        length: origin.distanceTo(ring.before),
+        lookAt: post.center.clone(),
+        ringId: post.id
+      });
     }
+
+    // Cruce en línea recta, con la mirada fija muy adelante → sin cabeceo
+    segments.push({
+      type: 'PASS_THROUGH',
+      start: ring.before,
+      end: ring.after,
+      length: ring.before.distanceTo(ring.after),
+      lookAt: ring.straightAhead,
+      ringId: post.id
+    });
+
+    prev = ring;
+    origin = ring.after;
   }
 
   return segments;
 }
 
-function straightAheadTarget(ring) {
-  return ring.center.clone().add(ring.normal.clone().multiplyScalar(LOOK_AHEAD));
+// Puntos de entrada/salida del aro según desde dónde viene la cámara
+function orientRing(post, origin) {
+  const side = (post.center.x - origin.x) * post.normal.x + (post.center.z - origin.z) * post.normal.z;
+  const direction = post.normal.clone().multiplyScalar(side < 0 ? -1 : 1);
+  const along = (d) => post.center.clone().addScaledVector(direction, d);
+  return {
+    before: along(-CONFIG.preRingDistance),
+    after: along(CONFIG.preRingDistance),
+    straightAhead: along(LOOK_AHEAD)
+  };
+}
+
+// Giro de mirada entre (posA → targetA) y (posB → targetB) en yaw/pitch, por
+// el lado más corto. Interpolar ángulos (y no el punto mirado) evita el
+// latigazo que se producía cuando el punto pasaba cerca de la cámara.
+function createTurn(posA, targetA, posB, targetB) {
+  const angles = (pos, target) => {
+    const dx = target.x - pos.x, dy = target.y - pos.y, dz = target.z - pos.z;
+    return { yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  };
+  const a = angles(posA, targetA);
+  const b = angles(posB, targetB);
+  const d = b.yaw - a.yaw;
+  return { yaw: a.yaw, pitch: a.pitch, dYaw: Math.atan2(Math.sin(d), Math.cos(d)), dPitch: b.pitch - a.pitch };
 }
 
 // --- DRONE BALL: ruta con spline Catmull-Rom (mantiene tangente suave

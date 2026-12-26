@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from './Config.js';
 import { GameState, updateStatus, BLOOM_LAYER } from './Globals.js';
-import { setupSkybox, updateTheme } from './Theme.js';
-import { generateWorld, startPlayerRound, resetFireflies, setRingState } from './World.js';
+import { updateTheme } from './Theme.js';
+import { generateWorld, startPlayerRound, resetFireflies, setRingState, updateWorldEffects } from './World.js';
 import { updateSplineHelper } from './Spline.js';
 import { Shockwave } from './effects/Shockwave.js';
 import { renderWithBloom, resizePostFX } from './PostFX.js';
@@ -22,7 +22,6 @@ GameState.statusEl = document.getElementById('status-pill');
 
 // Scene Setup
 GameState.scene = new THREE.Scene();
-GameState.scene.background = new THREE.Color(0x87CEEB);
 
 GameState.camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 2000);
 GameState.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -56,9 +55,6 @@ dirLight.layers.enable(BLOOM_LAYER);
 
 // Groups
 GameState.scene.add(GameState.postsGroup);
-
-// Initial Skybox
-setupSkybox('./skybox.jpeg');
 
 // Onda expansiva única (reutilizable): no depende del mundo, sobrevive a generateWorld()
 GameState.shockwave = new Shockwave();
@@ -96,10 +92,9 @@ function updateFPS() {
 // --- CAMERA TRAVERSAL (state machine sobre segmentos) ---
 //
 // Modelo: una vuelta es una secuencia de segmentos rectos
-// (APPROACH / PASS_THROUGH / FLIGHT_UP / FLIGHT_DOWN). El punto de mirada
-// se interpola linealmente entre lookAtStart y lookAtEnd de cada segmento,
-// por lo que NO se recalcula un "vector deseado" cada frame: la dirección
-// de mirada es continua y determinística por fase.
+// (APPROACH / PASS_THROUGH / FLIGHT_UP / FLIGHT_DOWN). Cada segmento mira a
+// un punto fijo (lookAt) o gira entre dos direcciones precalculadas (turn),
+// así la dirección de mirada es continua y determinística por fase.
 //
 // Velocidad: CONFIG.speed se interpreta como "unidades de mundo recorridas
 // por frame a 60fps" (mismo criterio que la versión basada en spline, que
@@ -127,7 +122,9 @@ function advancePlayer(dt) {
     GameState.playerSegmentProgress = overflow;
     if (GameState.playerSegmentIdx >= segs.length) {
       // Vuelta terminada: arranca la siguiente vuelta
-      startPlayerRound(GameState.playerNextStartId);
+      // desde la salida del último aro, sin teletransportar la cámara
+      const last = segs[segs.length - 1];
+      startPlayerRound(GameState.playerNextStartId, { after: last.end, straightAhead: last.lookAt });
       return;
     }
   }
@@ -138,11 +135,17 @@ function advancePlayer(dt) {
   _scratchPos.lerpVectors(seg.start, seg.end, t);
   GameState.camera.position.copy(_scratchPos);
 
-  // LookAt: interpolación lineal entre los anclas de mirada del segmento.
-  // Para APPROACH/PASS_THROUGH son iguales (mirada fija); para FLIGHT_*
-  // interpolan suavemente entre el "recto" del aro actual y el centro del
-  // siguiente aro. Sin lerp追逐 por frame.
-  _scratchLookAt.lerpVectors(seg.lookAtStart, seg.lookAtEnd, t);
+  // Mirada: punto fijo, o giro yaw/pitch con arranque y frenado suaves
+  if (seg.turn) {
+    const k = t * t * (3 - 2 * t);
+    const yaw = seg.turn.yaw + seg.turn.dYaw * k;
+    const pitch = seg.turn.pitch + seg.turn.dPitch * k;
+    _scratchLookAt.set(
+      Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)
+    ).add(_scratchPos);
+  } else {
+    _scratchLookAt.copy(seg.lookAt);
+  }
   GameState.camera.lookAt(_scratchLookAt);
 }
 
@@ -240,6 +243,7 @@ function animate() {
   if (GameState.beacon) GameState.beacon.update(deltaTime);
   if (GameState.shockwave) GameState.shockwave.update(deltaTime);
   updateFovKick(deltaTime);
+  updateWorldEffects(deltaTime);
 
   // 5) Fireflies
   if (GameState.fireflies) GameState.fireflies.update(currentTime / 1000, deltaTime);
@@ -352,6 +356,7 @@ window.onresize = () => {
 };
 
 // Start
+updateTheme(ambientLight, dirLight); // cielo y luces
 generateWorld();
 
 // Init Display Values

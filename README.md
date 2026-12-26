@@ -1,6 +1,6 @@
 # Aros y Postes 3D - Skybox Support
 
-Una aplicación web interactiva de visualización 3D con aros, postes y skybox para entretenerse y relajarse.
+Una aplicación web interactiva de visualización 3D con aros, postes y un mundo de fantasía para entretenerse y relajarse.
 
 ## Descripción
 
@@ -8,7 +8,7 @@ Este proyecto es una experiencia visual interactiva en 3D que muestra un paisaje
 
 ## Características
 
-- **Entorno 3D inmersivo**: Utiliza un skybox para crear un entorno visual atractivo
+- **Mundo de fantasía**: Isla flotante con hongos, cristales e islotes, bajo un cielo procedural de día o de noche
 - **Elementos interactivos**: Postes y aros/elementos flotantes en el paisaje 3D
 - **Controles de personalización**: Panel de control con múltiples opciones de configuración
 - **Monitor de rendimiento**: Contador de FPS (Frames Per Segundo) para monitorear el rendimiento
@@ -28,7 +28,7 @@ Este proyecto es una experiencia visual interactiva en 3D que muestra un paisaje
 ```
 aros postes/
 ├── index.html          # Archivo principal de la aplicación
-├── skybox.jpeg         # Imagen del skybox para el entorno 3D
+├── js/                 # Módulos (ver AGENTS.md)
 └── README.md          # Este archivo
 ```
 
